@@ -1,0 +1,78 @@
+diff --git a/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/MKW41Z512xxx4_connectivity.ld b/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/MKW41Z512xxx4_connectivity.ld
+index 54f7d55..206e337 100644
+--- a/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/MKW41Z512xxx4_connectivity.ld
++++ b/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/MKW41Z512xxx4_connectivity.ld
+@@ -29,8 +29,8 @@ gUseInternalStorageLink_d = DEFINED(gUseInternalStorageLink_d) ? gUseInternalSto
+ __ram_vector_table__ = DEFINED(__ram_vector_table__) ? __ram_vector_table__ : 1;
+ 
+ /*-Memory Limits-*/
+-__region_ROM_start__   =  (0x00000000);
+-__region_ROM_end__     =  (0x0007FFFF);
++__region_ROM_start__   =  (0x00004000); /* above the KBOOT bootloader */
++__region_ROM_end__     =  (0x0007F7FF); /* below the factory data page */
+ /* Workaround for  SRAM boundary GCC placement issue,
+  not to place variables that are accessed by the code 
+  overlapping this boundary (forbidden by the Kinetis architecture) */
+@@ -48,8 +48,8 @@ _RAM_END_    = __region_RAM2_end__;
+ 
+ m_interrupts_start   = (__region_ROM_start__);
+ m_interrupts_end     = (m_interrupts_start + __vector_table_size__ - 1);
+-m_flash_config_start = (0x400);
+-m_flash_config_end   = (0x410);
++m_flash_config_start = (0x4400);
++m_flash_config_end   = (0x4410);
+ /*-Sizes-*/
+ /* 2k flash sector size */
+ m_sector_size =  ( 2 * 1024 );
+diff --git a/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/app_preinclude.h b/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/app_preinclude.h
+index 8c4fa59..3624b3d 100644
+--- a/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/app_preinclude.h
++++ b/boards/frdmkw41z/wireless_examples/bluetooth/hci_black_box/bm/app_preinclude.h
+@@ -26,7 +26,7 @@
+ #define gKBD_KeysCount_c        0
+ 
+ /* Specifies the number of physical LEDs on the target board */
+-#define gLEDsOnTargetBoardCnt_c 4
++#define gLEDsOnTargetBoardCnt_c 0
+ 
+ 
+ /*! *********************************************************************************
+@@ -74,6 +74,7 @@
+  ********************************************************************************** */
+ 
+ #define gUseHciTransportUpward_d  1
++#define gSerialMgrRxBufSize_c     255
+ /*! *********************************************************************************
+  * 	NVM Module Configuration - gAppUseNvm_d shall be defined aboved as 1 or 0
+  ********************************************************************************** */    
+diff --git a/middleware/wireless/framework_5.3.8/Flash/Internal/Flash_Adapter.c b/middleware/wireless/framework_5.3.8/Flash/Internal/Flash_Adapter.c
+index 4c0ac71..187c3c0 100644
+--- a/middleware/wireless/framework_5.3.8/Flash/Internal/Flash_Adapter.c
++++ b/middleware/wireless/framework_5.3.8/Flash/Internal/Flash_Adapter.c
+@@ -471,6 +471,12 @@ uint32_t NV_ReadHWParameters(hardwareParameters_t *pHwParams)
+         else
+         {
+             FLib_MemSet(pHwParams, 0xFF, sizeof(hardwareParameters_t));
++            /* AP3915i factory data page: address at 0x10, crystal trim at 0x20 */
++            FLib_MemCpy(pHwParams->bluetooth_address, (void*)0x7F810, 6);
++            if( 0xFF != *(const uint8_t*)0x7F820 )
++            {
++                pHwParams->xtalTrim = *(const uint8_t*)0x7F820;
++            }
+             status = 1;
+         }
+     }
+diff --git a/middleware/wireless/framework_5.3.8/TimersManager/Source/TimersManager.c b/middleware/wireless/framework_5.3.8/TimersManager/Source/TimersManager.c
+index bba03ad..07eb9a4 100644
+--- a/middleware/wireless/framework_5.3.8/TimersManager/Source/TimersManager.c
++++ b/middleware/wireless/framework_5.3.8/TimersManager/Source/TimersManager.c
+@@ -1625,6 +1625,9 @@ void TMR_PITInit(void)
+         
+         pitFreq = CLOCK_GetBusClkFreq();
+         
++        /* KBOOT leaves the PIT running; a new period only loads once it is stopped */
++        baseAddr->CHANNEL[0].TCTRL = 0;
++        baseAddr->CHANNEL[1].TCTRL = 0;
+         /* Set channel max count */
+         baseAddr->CHANNEL[0].LDVAL = pitFreq/1000000U -1;
+         baseAddr->CHANNEL[1].LDVAL = 0xFFFFFFFFU;

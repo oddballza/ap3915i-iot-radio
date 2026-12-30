@@ -1,0 +1,10 @@
+#!/bin/sh
+# Reset the KW41Z into its application and wait out the 5 s bootloader window.
+G=/sys/class/gpio
+[ -e $G/gpio554 ] || echo 554 > $G/export
+echo low > $G/gpio554/direction
+sleep 1
+echo high > $G/gpio554/direction
+sleep 8
+echo in > $G/gpio554/direction
+echo 554 > $G/unexport

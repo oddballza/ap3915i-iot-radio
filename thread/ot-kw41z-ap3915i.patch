@@ -1,0 +1,89 @@
+diff --git a/src/MKW41Z512xxx4.ld b/src/MKW41Z512xxx4.ld
+index f93cb80..67f5dfb 100644
+--- a/src/MKW41Z512xxx4.ld
++++ b/src/MKW41Z512xxx4.ld
+@@ -42,12 +42,12 @@ HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0x0400;
+ STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x0400;
+ M_VECTOR_RAM_SIZE = DEFINED(__ram_vector_table__) ? 0x0200 : 0x0;
+ 
+-/* Specify the memory areas */
++/* Specify the memory areas: the first 16 KiB hold the board's KBOOT bootloader, the last 2 KiB its factory data */
+ MEMORY
+ {
+-  m_interrupts          (RX)  : ORIGIN = 0x00000000, LENGTH = 0x00000200
+-  m_flash_config        (RX)  : ORIGIN = 0x00000400, LENGTH = 0x00000010
+-  m_text                (RX)  : ORIGIN = 0x00000410, LENGTH = 0x0007FBF0
++  m_interrupts          (RX)  : ORIGIN = 0x00004000, LENGTH = 0x00000200
++  m_flash_config        (RX)  : ORIGIN = 0x00004400, LENGTH = 0x00000010
++  m_text                (RX)  : ORIGIN = 0x00004410, LENGTH = 0x0007A3F0
+   m_data                (RW)  : ORIGIN = 0x1FFF8000, LENGTH = 0x00020000
+ }
+ 
+diff --git a/src/alarm.c b/src/alarm.c
+index 91d349e..2727eec 100644
+--- a/src/alarm.c
++++ b/src/alarm.c
+@@ -50,6 +50,8 @@ void kw41zAlarmInit(void)
+ 
+     PIT_GetDefaultConfig(&config);
+     PIT_Init(PIT, &config);
++    /* KBOOT leaves this channel running with a very long period, and a new period only loads once the timer is stopped */
++    PIT_StopTimer(PIT, kPIT_Chnl_0);
+     PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, count);
+     PIT_StartTimer(PIT, kPIT_Chnl_0);
+ 
+diff --git a/src/flash.c b/src/flash.c
+index 5b66799..81a1ae7 100644
+--- a/src/flash.c
++++ b/src/flash.c
+@@ -33,7 +33,7 @@
+ #include "fsl_device_registers.h"
+ #include "fsl_flash.h"
+ 
+-#define FLASH_BASE_ADDRESS 0x40000
++#define FLASH_BASE_ADDRESS 0x7E800 /* the two pages below the factory data page */
+ #define FLASH_PAGE_SIZE 0x800
+ #define FLASH_PAGE_NUM 2
+ #define FLASH_SWAP_SIZE (FLASH_PAGE_SIZE * (FLASH_PAGE_NUM / 2))
+diff --git a/src/openthread-core-kw41z-config.h b/src/openthread-core-kw41z-config.h
+index a9da59d..c139a04 100644
+--- a/src/openthread-core-kw41z-config.h
++++ b/src/openthread-core-kw41z-config.h
+@@ -92,7 +92,7 @@
+  * Define to 1 if you want to enable software transmission security logic.
+  *
+  */
+-#define OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE 0
++#define OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE 1
+ 
+ /**
+  * @def OPENTHREAD_CONFIG_NCP_HDLC_ENABLE
+diff --git a/src/system.c b/src/system.c
+index 383779a..7a381d3 100644
+--- a/src/system.c
++++ b/src/system.c
+@@ -40,8 +40,12 @@
+ #include "fsl_clock.h"
+ #include "fsl_device_registers.h"
+ #include "fsl_port.h"
++#include "fsl_xcvr.h"
+ #include "platform-kw41z.h"
+ 
++/* Crystal trim measured at the factory, in the board's factory data page; 0xff when unset */
++#define BOARD_XTAL_TRIM (*(const volatile uint8_t *)0x7F820)
++
+ otInstance *sInstance;
+ 
+ void otSysInit(int argc, char *argv[])
+@@ -98,6 +102,11 @@ void otSysInit(int argc, char *argv[])
+     kw41zRandomInit();
+     kw41zRadioInit();
+ 
++    if (BOARD_XTAL_TRIM != 0xff)
++    {
++        XCVR_SetXtalTrim(BOARD_XTAL_TRIM);
++    }
++
+     otPlatUartEnable();
+ }
+ 
